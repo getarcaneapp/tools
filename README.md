@@ -109,7 +109,7 @@ just clean                 # remove dist/
 ```
 
 `just update` updates every pinned version by default. Pass one or more
-component names (`alpine`, `trivy`, `busybox`, or `acfs`) to update only those
+component names (`alpine`, `trivy`, `busybox`, `go`, or `acfs`) to update only those
 inputs, for example `just update acfs`. Trivy and BusyBox checksums are refreshed
 from their official upstream release files. ACFS's release checksum manifest is
 validated by the updater and fetched again during the image build; Alpine is

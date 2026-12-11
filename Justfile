@@ -55,7 +55,7 @@ test tag="":
     tag="{{ tag }}"
     ./scripts/validate.sh "${tag:-$(yq -r '.image.local_tag' build.yaml)}"
 
-# Update pinned versions and checksums. Components: alpine, trivy, busybox, acfs, all.
+# Update pinned versions and checksums. Components: alpine, trivy, busybox, go, acfs, all.
 [positional-arguments]
 update *components:
     #!/usr/bin/env bash
@@ -67,6 +67,7 @@ update *components:
     update_alpine=0
     update_trivy=0
     update_busybox=0
+    update_go=0
     update_acfs=0
 
     if [ "$#" -eq 0 ]; then
@@ -79,7 +80,11 @@ update *components:
                 update_alpine=1
                 update_trivy=1
                 update_busybox=1
+                update_go=1
                 update_acfs=1
+                ;;
+            go)
+                update_go=1
                 ;;
             alpine)
                 update_alpine=1
@@ -95,7 +100,7 @@ update *components:
                 ;;
             *)
                 printf 'update: unknown component: %s\n' "$component" >&2
-                printf 'valid components: all, alpine, trivy, busybox, acfs\n' >&2
+                printf 'valid components: all, alpine, trivy, busybox, go, acfs\n' >&2
                 exit 2
                 ;;
         esac
@@ -198,6 +203,17 @@ update *components:
         fi
     fi
 
+    if [ "$update_go" -eq 1 ]; then
+        # go.dev lists releases newest first; take the newest stable one.
+        curl -fsSL 'https://go.dev/dl/?mode=json' \
+            -o "${temp_dir}/go-releases.json"
+        go_version="$(
+            yq -r '[.[] | select(.stable)][0].version' \
+                "${temp_dir}/go-releases.json" | sed 's/^go//'
+        )"
+        validate_version go "$go_version" '^[0-9]+\.[0-9]+\.[0-9]+$'
+    fi
+
     if [ "$update_acfs" -eq 1 ]; then
         # acfs lives in the getarcaneapp/kit monorepo; release tags are
         # prefixed acfs/vX.Y.Z. Annotated tags also list a peeled
@@ -225,6 +241,10 @@ update *components:
     if [ "$update_busybox" -eq 1 ]; then
         printf '  busybox: %s -> %s\n' \
             "$(yq -r '.versions.busybox' "$config_file")" "$busybox_version"
+    fi
+    if [ "$update_go" -eq 1 ]; then
+        printf '  go:      %s -> %s\n' \
+            "$(yq -r '.versions.go' "$config_file")" "$go_version"
     fi
     if [ "$update_acfs" -eq 1 ]; then
         printf '  acfs:    %s -> %s\n' \
@@ -281,6 +301,9 @@ update *components:
     if [ "$update_busybox" -eq 1 ]; then
         update_version busybox BUSYBOX_VERSION "$busybox_version"
         cp "${temp_dir}/busybox.sha256" checksums/busybox.sha256
+    fi
+    if [ "$update_go" -eq 1 ]; then
+        update_version go GO_VERSION "$go_version"
     fi
     if [ "$update_acfs" -eq 1 ]; then
         update_version acfs ACFS_VERSION "$acfs_version"
