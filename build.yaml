@@ -17,8 +17,8 @@ versions:
   alpine: "3.25"
   trivy: "0.77.0"
   busybox: "1.38.0"
-  go: "1.27.0"
-  acfs: "0.10.5"
+  go: "1.27.5"
+  acfs: "0.11.0"
 
 platforms:
   validate: linux/amd64
