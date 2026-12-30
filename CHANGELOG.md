@@ -1,3 +1,13 @@
+## v0.13.1
+
+### Bug fixes
+
+* preserve file ownership on CopyUIDGID copies into the image([0798fc0](https://github.com/getarcaneapp/tools/commit/0798fc00f21caec1789e07cca1df62943814dad9) by @kmendell)
+
+
+
+**Full Changelog**: https://github.com/getarcaneapp/tools/compare/v0.13.0...v0.13.1
+
 ## v0.13.0
 
 ### New features
