@@ -14,6 +14,8 @@ manifest:
     busybox=$(yq -er '.versions.busybox' build.yaml)
     go=$(yq -er '.versions.go' build.yaml)
     acfs=$(yq -er '.versions.acfs' build.yaml)
+    busybox_windows=$(yq -er '.versions.busybox_windows' build.yaml)
+    rustic=$(yq -er '.versions.rustic' build.yaml)
     cat > checksums/manifest.md <<MANIFEST
     # Runtime Binary Manifest
 
@@ -31,6 +33,8 @@ manifest:
     |---|---|---|---|---|
     | Trivy | $trivy | <https://github.com/aquasecurity/trivy/releases/tag/v$trivy> | [trivy.txt](trivy.txt) | Apache-2.0 |
     | BusyBox | $busybox | <https://busybox.net/downloads/busybox-$busybox.tar.bz2> | [busybox.sha256](busybox.sha256) | GPL-2.0-only |
+    | BusyBox for Windows | $busybox_windows | <https://github.com/rmyorston/busybox-w32/tree/$busybox_windows> | Built from source in-image at the commit named in the tag | GPL-2.0-only |
+    | Rustic (\`rustic\` image) | $rustic | <https://github.com/rustic-rs/rustic/releases/tag/v$rustic> | [rustic.sha256](rustic.sha256) for Windows; Linux is the upstream image | Apache-2.0 OR MIT |
 
     The ACFS binary is built from source in-image from the pinned kit
     monorepo tag, with Go module checksums verified via sum.golang.org. The CA certificate bundle is copied from

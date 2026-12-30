@@ -10,7 +10,7 @@ mod build 'just/build.just'
 [group('checks')]
 mod test 'just/test.just'
 
-# Manage pinned versions: update {alpine|trivy|busybox|go|acfs|all}
+# Manage pinned versions: update {alpine|trivy|busybox|go|acfs|rustic|all}
 [group('dependencies')]
 mod deps 'just/deps.just'
 

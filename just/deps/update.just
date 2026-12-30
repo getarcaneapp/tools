@@ -8,7 +8,7 @@ semver_prerelease := '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'
 list:
     @{{ just_executable() }} --justfile {{ justfile() }} --list deps::update
 
-all: alpine trivy busybox go acfs
+all: alpine trivy busybox go acfs rustic
 
 # Latest stable release branch
 [script('bash')]
@@ -27,7 +27,7 @@ trivy: _clean
         cut -d/ -f3 | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 | sed 's/^v//')
     upstream=$(curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${version}/trivy_${version}_checksums.txt")
     checksums=()
-    for asset in Linux-{32bit,64bit,ARM,ARM64,PPC64LE,s390x}.tar.gz; do
+    for asset in Linux-{32bit,64bit,ARM,ARM64,PPC64LE,s390x}.tar.gz windows-64bit.zip; do
         file="trivy_${version}_${asset}"
         match=$(grep -E "^[0-9a-f]{64}  ${file}$" <<<"$upstream" || true)
         if [ -z "$match" ] || [ "$(wc -l <<<"$match")" -ne 1 ]; then
@@ -54,6 +54,9 @@ busybox: _clean
     fi
     printf '%s\n' "$checksum" > checksums/busybox.sha256
     {{ just_executable() }} deps update _set busybox "$version" '{{ semver }}'
+    windows=$(git ls-remote --tags https://github.com/rmyorston/busybox-w32 'refs/tags/FRP-*' |
+        cut -d/ -f3 | grep -v '\^{}$' | sort -V | tail -n1)
+    {{ just_executable() }} deps update _set busybox_windows "$windows" '^FRP-[0-9]+-g[0-9a-f]+$'
 
 # Latest stable Go release, used to build ACFS
 [script('bash')]
@@ -70,6 +73,21 @@ acfs: _clean
     version=$(git ls-remote --tags https://github.com/getarcaneapp/kit 'refs/tags/acfs/v*' |
         cut -d/ -f4 | grep -v '\^{}$' | sort -V | tail -n1 | sed 's/^v//')
     {{ just_executable() }} deps update _set acfs "$version" '{{ semver_prerelease }}'
+
+# Latest stable release and its Windows checksum
+[script('bash')]
+rustic: _clean
+    set -euo pipefail
+    version=$(git ls-remote --tags https://github.com/rustic-rs/rustic 'refs/tags/v*' |
+        cut -d/ -f3 | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 | sed 's/^v//')
+    file="rustic-v${version}-x86_64-pc-windows-gnu.tar.gz"
+    checksum=$(curl -fsSL "https://github.com/rustic-rs/rustic/releases/download/v${version}/${file}.sha256" | tr -d '[:space:]')
+    if ! [[ "$checksum" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "Invalid upstream checksum for $file: $checksum" >&2
+        exit 1
+    fi
+    printf '%s  %s\n' "$checksum" "$file" > checksums/rustic.sha256
+    {{ just_executable() }} deps update _set rustic "$version" '{{ semver }}'
 
 # Each bump commits build.yaml and checksums/ whole, so refuse to sweep in unrelated edits
 [script('bash')]
@@ -91,7 +109,8 @@ _set component version pattern:
     fi
     current=$(yq -er '.versions.{{ component }}' build.yaml)
     # yq -i would strip the blank lines from build.yaml.
-    sed -i -E "/^versions:/,/^$/ s/^(  {{ component }}: ).*/\1\"$version\"/" build.yaml
+    sed -i.bak -E "/^versions:/,/^$/ s/^(  {{ component }}: ).*/\1\"$version\"/" build.yaml
+    rm build.yaml.bak
     if [ "$(yq -r '.versions.{{ component }}' build.yaml)" != "$version" ]; then
         echo "Could not write {{ component }} $version to build.yaml" >&2
         exit 1

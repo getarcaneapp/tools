@@ -93,6 +93,14 @@ config mode='':
         "platforms=" + (.platforms.publish | join(",")),
         "images<<EOF", .image.targets[], "EOF",
         "build_args<<EOF", ({{ build_args }}), "EOF",
+        "image=" + .image.name,
+        "windows=" + (.platforms.windows | join(",")),
+        "all_platforms=" + (.platforms.publish + .platforms.windows | join(",")),
+        "rustic_platforms=" + (.rustic.platforms + .platforms.windows | join(",")),
+        "rustic_images<<EOF", .rustic.targets[], "EOF",
+        "rustic_tags<<EOF", (.rustic.targets[] + ":v" + .versions.rustic), "EOF",
+        "rustic_ghcr_subject=" + (.rustic.targets[] | select(test("^ghcr[.]io/"))),
+        "rustic_hub_subject=index.docker.io/" + (.rustic.targets[] | select(test("^docker[.]io/")) | sub("^docker[.]io/"; "")),
         "ghcr_subject=" + (.image.targets[] | select(test("^ghcr[.]io/"))),
         "hub_subject=index.docker.io/" + (.image.targets[] | select(test("^docker[.]io/")) | sub("^docker[.]io/"; ""))
     ' build.yaml)

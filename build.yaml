@@ -18,8 +18,10 @@ versions:
   alpine: "3.25"
   trivy: "0.77.0"
   busybox: "1.38.0"
+  busybox_windows: "FRP-6354-g5f09fb446"
   go: "1.27.5"
   acfs: "0.11.0"
+  rustic: "0.12.0"
 
 platforms:
   validate: linux/amd64
@@ -30,6 +32,17 @@ platforms:
     - linux/arm64
     - linux/ppc64le
     - linux/s390x
+  windows:
+    - windows(10.0.26100)/amd64
+    - windows(10.0.20348)/amd64
+
+rustic:
+  targets:
+    - ghcr.io/getarcaneapp/rustic
+    - docker.io/getarcaneapp/rustic
+  platforms:
+    - linux/amd64
+    - linux/arm64
 
 busybox:
   # CONFIG_* keys forced to =y in the BusyBox .config. The Dockerfile

@@ -56,6 +56,27 @@ jobs:
       - name: Validate runtime contract
         run: just test image "${{ steps.cfg.outputs.tag }}"
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build Windows image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ steps.cfg.outputs.windows }}
+          push: false
+          build-args: ${{ steps.cfg.outputs.build_args }}
+
+      - name: Build Rustic image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: rustic
+          platforms: ${{ steps.cfg.outputs.rustic_platforms }}
+          push: false
+          build-args: ${{ steps.cfg.outputs.build_args }}
+
+
   publish:
     if: ${{ github.repository_owner != 'getarcaneapp' &&
       github.actor != 'getarcaneappbot' && github.event_name == 'push' &&
@@ -109,8 +130,8 @@ jobs:
             type=semver,pattern={{major}}
             type=sha
 
-      - name: Build and publish image
-        id: build
+      - name: Build and publish Linux image
+        id: linux
         uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
         with:
           project: np622krb2x
@@ -118,6 +139,21 @@ jobs:
           file: ./Dockerfile
           platforms: ${{ steps.cfg.outputs.platforms }}
           push: true
+          build-args: ${{ steps.cfg.outputs.build_args }}
+          tags: ${{ steps.cfg.outputs.image }}:linux
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Add Windows to the published image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ steps.cfg.outputs.all_platforms }}
+          push: true
+          build-contexts: tools-linux=docker-image://${{ steps.cfg.outputs.image }}@${{ steps.linux.outputs.digest }}
           build-args: ${{ steps.cfg.outputs.build_args }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -130,6 +166,28 @@ jobs:
         run: |
           for image in ${IMAGES}; do
             cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.build.outputs.digest }}"
+          done
+
+      - name: Build and publish Rustic image
+        id: rustic
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: rustic
+          platforms: ${{ steps.cfg.outputs.rustic_platforms }}
+          push: true
+          build-args: ${{ steps.cfg.outputs.build_args }}
+          tags: ${{ steps.cfg.outputs.rustic_tags }}
+          labels: org.opencontainers.image.source=https://github.com/getarcaneapp/tools
+
+      - name: Sign Rustic image
+        env:
+          IMAGES: ${{ steps.cfg.outputs.rustic_images }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          for image in ${IMAGES}; do
+            cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.rustic.outputs.digest }}"
           done
 
       # GitHub's attestation docs require index.docker.io/... as the subject
@@ -148,11 +206,30 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
+      - name: Generate Rustic image digest attestation (GHCR)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.cfg.outputs.rustic_ghcr_subject }}
+          subject-digest: ${{ steps.rustic.outputs.digest }}
+          push-to-registry: true
+
+      - name: Generate Rustic image digest attestation (Docker Hub)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.cfg.outputs.rustic_hub_subject }}
+          subject-digest: ${{ steps.rustic.outputs.digest }}
+          push-to-registry: true
+
       - name: Record published digest
+        env:
+          IMAGES: ${{ steps.cfg.outputs.images }}
+          RUSTIC_TAGS: ${{ steps.cfg.outputs.rustic_tags }}
         run: |
           {
-            echo "Published images: $(printf '%s ' ${{ steps.cfg.outputs.images }})"
-            echo "Published platforms: ${{ steps.cfg.outputs.platforms }}"
+            echo "Published images:" ${IMAGES}
+            echo "Published platforms: ${{ steps.cfg.outputs.all_platforms }}"
             echo "Published digest: ${{ steps.build.outputs.digest }}"
+            echo "Published Rustic images:" ${RUSTIC_TAGS}
+            echo "Published Rustic digest: ${{ steps.rustic.outputs.digest }}"
             echo "Published attestation: ${{ steps.cfg.outputs.ghcr_subject }}@${{ steps.build.outputs.digest }}"
           } >> "$GITHUB_STEP_SUMMARY"

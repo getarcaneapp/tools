@@ -32,6 +32,21 @@ The final image is built `FROM scratch` and contains only:
   - `/tmp` (mode `1777`)
   - `/root/.cache`
 
+## Windows
+
+The same tags include variants for Windows Server 2022 and 2025 (`windows/amd64`),
+used by Arcane agents on Windows container hosts. They are built on `nanoserver`
+with the same commands at the same paths, as `.exe` files. BusyBox comes from
+[busybox-w32](https://github.com/rmyorston/busybox-w32), which has no `chown`.
+
+The Windows images are assembled on Linux builders, so their stages must not use `RUN`.
+
+## Rustic image
+
+This repo also publishes `getarcaneapp/rustic:vX.Y.Z` to GHCR and Docker Hub, which
+Arcane uses for backups. On Linux it is the upstream `ghcr.io/rustic-rs/rustic` image unchanged. For
+Windows, which upstream has no image for, it packages the official Windows release.
+
 ## Versions and provenance
 
 Pinned versions, source URLs, and checksum verification details are tracked in
@@ -113,13 +128,13 @@ just mirror trivy --dry-run              # resolve mirror digests without pushin
 just mirror trivy                        # mirror Trivy databases
 ```
 
-`just deps update` takes `alpine`, `trivy`, `busybox`, `go`, `acfs`, or `all`. It
+`just deps update` takes `alpine`, `trivy`, `busybox`, `go`, `acfs`, `rustic`, or `all`. It
 writes the newest upstream version to `build.yaml`, refreshes the checksum file,
 regenerates the manifest, and commits each bumped component separately as
 `chore(deps): bump <component> to <version>`. It pushes nothing. After editing a
 version in `build.yaml` by hand, run `just generate manifest`.
 
-Trivy and BusyBox checksums come from their official upstream release files and
+Trivy, BusyBox, and Rustic checksums come from their official upstream release files and
 are verified during the image build. ACFS has no checksum file because it is
 built from source at a pinned tag. Alpine and Go are consumed as container base
 images and have none either.

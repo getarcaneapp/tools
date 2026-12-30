@@ -15,7 +15,7 @@ image tag=`yq -r '.image.local_tag' build.yaml` push='' platform='':
     set -euo pipefail
     platform={{ quote(platform) }}
     if [ -n '{{ push }}' ] && [ -z "$platform" ]; then
-        platform=$(yq -r '.platforms.publish | join(",")' build.yaml)
+        platform=$(yq -r '.platforms.publish + .platforms.windows | join(",")' build.yaml)
     fi
     versions=$(yq -r '{{ build_args }}' build.yaml)
     args=()

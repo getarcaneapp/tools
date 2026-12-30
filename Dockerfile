@@ -1,13 +1,16 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1
 
 # Versions come from build.yaml; `just build image` passes them in.
 ARG ALPINE_VERSION
 ARG TRIVY_VERSION
 ARG BUSYBOX_VERSION
+ARG BUSYBOX_WINDOWS_VERSION
 ARG GO_VERSION
 ARG ACFS_VERSION
+ARG RUSTIC_VERSION
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS acfs-builder
+ARG TARGETOS
 ARG TARGETARCH
 ARG TARGETVARIANT
 ARG GO_VERSION
@@ -29,13 +32,13 @@ RUN case "${TARGETARCH}/${TARGETVARIANT}" in \
     s390x/*) acfs_goarch='s390x' ;; \
     *) echo "unsupported TARGETARCH/TARGETVARIANT: ${TARGETARCH}/${TARGETVARIANT}" >&2; exit 1 ;; \
     esac && \
-    acfs_goenv="GOOS=linux GOARCH=${acfs_goarch}" ; \
+    acfs_goenv="GOOS=${TARGETOS} GOARCH=${acfs_goarch}" ; \
     [ "${acfs_goarch}" != "arm" ] || acfs_goenv="${acfs_goenv} GOARM=7" ; \
     acfs_pkg='kit.getarcane.app/acfs/internal/version' ; \
     env CGO_ENABLED=0 ${acfs_goenv} \
     go build -trimpath -buildvcs=false \
       -ldflags "-s -w -X ${acfs_pkg}.Version=v${ACFS_VERSION} -X ${acfs_pkg}.Revision=$(git rev-parse HEAD) -X ${acfs_pkg}.BuildTime=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)" \
-      -o /out/usr/local/bin/acfs ./cmd
+      -o "/out/usr/local/bin/acfs$(env ${acfs_goenv} go env GOEXE)" ./cmd
 
 FROM --platform=$BUILDPLATFORM alpine:${ALPINE_VERSION} AS trivy-fetcher
 ARG TARGETARCH
@@ -123,14 +126,85 @@ ENV PATH="/usr/local/bin:/bin" \
 
 ENTRYPOINT []
 
-FROM busybox-runtime
+FROM --platform=$BUILDPLATFORM debian:trixie-slim AS busybox-windows-builder
+ARG BUSYBOX_WINDOWS_VERSION
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+      bzip2 ca-certificates gcc gcc-mingw-w64-x86-64 git libc6-dev make
+
+RUN git clone --depth 1 --branch "${BUSYBOX_WINDOWS_VERSION}" \
+      https://github.com/rmyorston/busybox-w32.git /busybox
+
+WORKDIR /busybox
+
+COPY --from=config /applets.txt /tmp/applets.txt
+
+RUN git rev-parse HEAD | grep "^${BUSYBOX_WINDOWS_VERSION##*-g}" && \
+    make mingw64_defconfig && \
+    make -j"$(nproc)" && \
+    mkdir -p /out/bin /out/tmp /out/root/.cache && \
+    while IFS= read -r applet; do \
+      [ -n "${applet}" ] || continue; \
+      cp busybox.exe "/out/bin/${applet}.exe"; \
+    done < /tmp/applets.txt
+
+FROM --platform=$BUILDPLATFORM alpine:${ALPINE_VERSION} AS trivy-windows-fetcher
+ARG TRIVY_VERSION
+
+RUN apk add --no-cache ca-certificates curl
+
+WORKDIR /work
+
+COPY checksums/trivy.txt /checksums/trivy_checksums.txt
+
+RUN trivy_file="trivy_${TRIVY_VERSION}_windows-64bit.zip" && \
+    curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${trivy_file}" && \
+    grep "  ${trivy_file}$" /checksums/trivy_checksums.txt | sha256sum -c - && \
+    unzip "${trivy_file}" trivy.exe
+
+FROM --platform=$BUILDPLATFORM alpine:${ALPINE_VERSION} AS rustic-windows-fetcher
+ARG RUSTIC_VERSION
+
+RUN apk add --no-cache ca-certificates curl
+
+WORKDIR /work
+
+COPY checksums/rustic.sha256 /checksums/rustic.sha256
+
+RUN rustic_file="rustic-v${RUSTIC_VERSION}-x86_64-pc-windows-gnu.tar.gz" && \
+    curl -fsSLO "https://github.com/rustic-rs/rustic/releases/download/v${RUSTIC_VERSION}/${rustic_file}" && \
+    sha256sum -c /checksums/rustic.sha256 && \
+    tar -xzf "${rustic_file}" rustic.exe
+
+FROM mcr.microsoft.com/windows/nanoserver:ltsc2022 AS nanoserver-10.0.20348
+FROM mcr.microsoft.com/windows/nanoserver:ltsc2025 AS nanoserver-10.0.26100
+
+FROM nanoserver-${TARGETOSVERSION:-10.0.26100} AS rustic-windows
+USER ContainerAdministrator
+COPY --from=rustic-windows-fetcher /work/rustic.exe /rustic.exe
+ENTRYPOINT ["C:\\rustic.exe"]
+
+FROM ghcr.io/rustic-rs/rustic:v${RUSTIC_VERSION} AS rustic-linux
+
+FROM rustic-${TARGETOS} AS rustic
+
+FROM nanoserver-${TARGETOSVERSION:-10.0.26100} AS tools-windows
+USER ContainerAdministrator
+ENV PATH="C:\\usr\\local\\bin;C:\\bin;C:\\Windows\\system32;C:\\Windows"
+COPY --from=busybox-windows-builder /out/ /
+COPY --from=trivy-windows-fetcher /work/trivy.exe /usr/local/bin/trivy.exe
+COPY --from=acfs-builder /out/usr/local/bin/ /usr/local/bin/
+
+FROM busybox-runtime AS tools-linux
+COPY --from=trivy-fetcher /out/usr/local/bin/trivy /usr/local/bin/trivy
+COPY --from=trivy-fetcher /out/etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=acfs-builder /out/usr/local/bin/acfs /usr/local/bin/acfs
+
+FROM tools-${TARGETOS}
 
 ARG GO_VERSION
 ARG ACFS_VERSION
 
 LABEL app.getarcane.tools.acfs.version="${ACFS_VERSION}" \
     app.getarcane.tools.acfs.go-version="${GO_VERSION}"
-
-COPY --from=trivy-fetcher /out/usr/local/bin/trivy /usr/local/bin/trivy
-COPY --from=trivy-fetcher /out/etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=acfs-builder /out/usr/local/bin/acfs /usr/local/bin/acfs
