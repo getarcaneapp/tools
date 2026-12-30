@@ -6,7 +6,7 @@ list:
     @{{ just_executable() }} --justfile {{ justfile() }} --list test
 
 # Check the runtime contract of a built image
-image tag=`yq -r '.image.local_tag' build.yaml`: (_helpers tag) (_no_extras tag) (_trivy tag) (_acfs tag) (_tar tag) (_metadata tag) (_writable tag)
+image tag=`yq -r '.image.local_tag' build.yaml`: (_helpers tag) (_no_extras tag) (_trivy tag) (_acfs tag) (_tar tag) (_metadata tag) (_writable tag) (_copy_owner tag)
     @echo {{ quote('All validation checks passed for ' + tag) }}
 
 # Scan an image through the host's Docker socket with the image's Trivy
@@ -177,3 +177,16 @@ _writable tag:
       mkdir -p /root/.cache
       test -w /root/.cache
     '
+
+[script('bash')]
+_copy_owner tag:
+    set -euo pipefail
+    echo '==> files copied in with CopyUIDGID keep their uid and gid'
+    container=$(docker create {{ quote(tag) }} stat -c %u:%g /tmp/build.yaml)
+    trap 'docker rm -f "$container" >/dev/null' EXIT
+    tar --owner=1000 --group=1000 -cf - build.yaml | docker cp -a - "$container:/tmp"
+    owner=$(docker start -a "$container")
+    if [ "$owner" != 1000:1000 ]; then
+        echo "copied file is owned by $owner, want 1000:1000" >&2
+        exit 1
+    fi

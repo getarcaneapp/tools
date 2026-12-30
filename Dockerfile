@@ -127,6 +127,8 @@ FROM --platform=${TARGETPLATFORM/386/amd64} gcr.io/distroless/static-debian13 AS
 COPY --from=busybox-builder /out/bin/ /bin/
 COPY --from=busybox-builder /out/root/.cache /root/.cache
 
+USER ""
+
 ENV PATH="/usr/local/bin:/bin" \
     TMPDIR="/tmp" \
     XDG_CACHE_HOME="/root/.cache"
