@@ -119,13 +119,18 @@ jobs:
             echo "acfs=$(yq -r '.versions.acfs' build.yaml)"
             echo "busybox_windows=$(yq -r '.versions.busybox_windows' build.yaml)"
             echo "rustic=$(yq -r '.versions.rustic' build.yaml)"
-            echo "rustic_image=$(yq -r '.rustic.name' build.yaml)"
             echo "rustic_platforms=$(yq -r '.rustic.platforms + .platforms.windows | join(",")' build.yaml)"
             echo "linux=$(yq -r '.platforms.publish | join(",")' build.yaml)"
             echo "platforms=$(yq -r '.platforms.publish + .platforms.windows | join(",")' build.yaml)"
             echo "image=$(yq -r '.image.name' build.yaml)"
             echo "images<<EOF"
             yq -r '.image.targets | .[]' build.yaml
+            echo "EOF"
+            echo "rustic_images<<EOF"
+            yq -r '.rustic.targets | .[]' build.yaml
+            echo "EOF"
+            echo "rustic_tags<<EOF"
+            yq -r '.rustic.targets[] + ":v" + .versions.rustic' build.yaml
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
       - name: Set up Depot CLI
@@ -206,18 +211,21 @@ jobs:
           build-args: |
             ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
             RUSTIC_VERSION=${{ steps.cfg.outputs.rustic }}
-          tags: ${{ steps.cfg.outputs.rustic_image }}:v${{ steps.cfg.outputs.rustic }}
+          tags: ${{ steps.cfg.outputs.rustic_tags }}
           labels: org.opencontainers.image.source=https://github.com/getarcaneapp/tools
       - name: Sign published images
         env:
           IMAGES: ${{ steps.cfg.outputs.images }}
+          RUSTIC_IMAGES: ${{ steps.cfg.outputs.rustic_images }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
           for image in ${IMAGES}; do
             cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.build.outputs.digest }}"
           done
-          cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${{ steps.cfg.outputs.rustic_image }}@${{ steps.rustic.outputs.digest }}"
+          for image in ${RUSTIC_IMAGES}; do
+            cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.rustic.outputs.digest }}"
+          done
 
       - name: Record published digest
         run: |
@@ -225,5 +233,6 @@ jobs:
             echo "Published images: $(printf '%s ' ${{ steps.cfg.outputs.images }})"
             echo "Published platforms: ${{ steps.cfg.outputs.platforms }}"
             echo "Published digest: ${{ steps.build.outputs.digest }}"
-            echo "Published Rustic image: ${{ steps.cfg.outputs.rustic_image }}:v${{ steps.cfg.outputs.rustic }}@${{ steps.rustic.outputs.digest }}"
+            echo "Published Rustic images: $(printf '%s ' ${{ steps.cfg.outputs.rustic_tags }})"
+            echo "Published Rustic digest: ${{ steps.rustic.outputs.digest }}"
           } >> "$GITHUB_STEP_SUMMARY"

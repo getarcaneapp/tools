@@ -123,7 +123,6 @@ jobs:
             echo "acfs=$(yq -r '.versions.acfs' build.yaml)"
             echo "busybox_windows=$(yq -r '.versions.busybox_windows' build.yaml)"
             echo "rustic=$(yq -r '.versions.rustic' build.yaml)"
-            echo "rustic_image=$(yq -r '.rustic.name' build.yaml)"
             echo "rustic_platforms=$(yq -r '.rustic.platforms + .platforms.windows | join(",")' build.yaml)"
             echo "linux=$(yq -r '.platforms.publish | join(",")' build.yaml)"
             echo "platforms=$(yq -r '.platforms.publish + .platforms.windows | join(",")' build.yaml)"
@@ -131,6 +130,14 @@ jobs:
             echo "images<<EOF"
             yq -r '.image.targets | .[]' build.yaml
             echo "EOF"
+            echo "rustic_images<<EOF"
+            yq -r '.rustic.targets | .[]' build.yaml
+            echo "EOF"
+            echo "rustic_tags<<EOF"
+            yq -r '.rustic.targets[] + ":v" + .versions.rustic' build.yaml
+            echo "EOF"
+            echo "rustic_ghcr_subject=$(yq -r '.rustic.targets[] | select(test("^ghcr[.]io/"))' build.yaml)"
+            echo "rustic_hub_subject=index.docker.io/$(yq -r '.rustic.targets[] | select(test("^docker[.]io/")) | sub("^docker[.]io/"; "")' build.yaml)"
             echo "ghcr_subject=$(yq -r '.image.targets[] | select(test("^ghcr[.]io/"))' build.yaml)"
             echo "hub_subject=index.docker.io/$(yq -r '.image.targets[] | select(test("^docker[.]io/")) | sub("^docker[.]io/"; "")' build.yaml)"
           } >> "$GITHUB_OUTPUT"
@@ -216,19 +223,22 @@ jobs:
           build-args: |
             ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
             RUSTIC_VERSION=${{ steps.cfg.outputs.rustic }}
-          tags: ${{ steps.cfg.outputs.rustic_image }}:v${{ steps.cfg.outputs.rustic }}
+          tags: ${{ steps.cfg.outputs.rustic_tags }}
           labels: org.opencontainers.image.source=https://github.com/getarcaneapp/tools
 
       - name: Sign published images
         env:
           IMAGES: ${{ steps.cfg.outputs.images }}
+          RUSTIC_IMAGES: ${{ steps.cfg.outputs.rustic_images }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
           for image in ${IMAGES}; do
             cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.build.outputs.digest }}"
           done
-          cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${{ steps.cfg.outputs.rustic_image }}@${{ steps.rustic.outputs.digest }}"
+          for image in ${RUSTIC_IMAGES}; do
+            cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.rustic.outputs.digest }}"
+          done
 
       # GitHub's attestation docs require index.docker.io/... as the subject
       # name for Docker Hub; GHCR refs pass through unchanged.
@@ -246,10 +256,17 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
-      - name: Generate image digest attestation (Rustic)
+      - name: Generate Rustic image digest attestation (GHCR)
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ${{ steps.cfg.outputs.rustic_image }}
+          subject-name: ${{ steps.cfg.outputs.rustic_ghcr_subject }}
+          subject-digest: ${{ steps.rustic.outputs.digest }}
+          push-to-registry: true
+
+      - name: Generate Rustic image digest attestation (Docker Hub)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.cfg.outputs.rustic_hub_subject }}
           subject-digest: ${{ steps.rustic.outputs.digest }}
           push-to-registry: true
 
@@ -259,6 +276,7 @@ jobs:
             echo "Published images: $(printf '%s ' ${{ steps.cfg.outputs.images }})"
             echo "Published platforms: ${{ steps.cfg.outputs.platforms }}"
             echo "Published digest: ${{ steps.build.outputs.digest }}"
-            echo "Published Rustic image: ${{ steps.cfg.outputs.rustic_image }}:v${{ steps.cfg.outputs.rustic }}@${{ steps.rustic.outputs.digest }}"
+            echo "Published Rustic images: $(printf '%s ' ${{ steps.cfg.outputs.rustic_tags }})"
+            echo "Published Rustic digest: ${{ steps.rustic.outputs.digest }}"
             echo "Published attestation: ${{ steps.cfg.outputs.ghcr_subject }}@${{ steps.build.outputs.digest }}"
           } >> "$GITHUB_STEP_SUMMARY"

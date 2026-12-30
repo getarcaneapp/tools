@@ -40,7 +40,9 @@ platforms:
 # Rustic for Arcane backups: upstream's Linux image as is, plus platforms.windows,
 # which upstream does not publish.
 rustic:
-  name: ghcr.io/getarcaneapp/rustic
+  targets:
+    - ghcr.io/getarcaneapp/rustic
+    - docker.io/getarcaneapp/rustic
   platforms:
     - linux/amd64
     - linux/arm64

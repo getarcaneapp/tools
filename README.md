@@ -43,8 +43,8 @@ The Windows images are assembled on Linux builders, so their stages must not use
 
 ## Rustic image
 
-This repo also publishes `ghcr.io/getarcaneapp/rustic:vX.Y.Z`, which Arcane uses for
-backups. On Linux it is the upstream `ghcr.io/rustic-rs/rustic` image unchanged. For
+This repo also publishes `getarcaneapp/rustic:vX.Y.Z` to GHCR and Docker Hub, which
+Arcane uses for backups. On Linux it is the upstream `ghcr.io/rustic-rs/rustic` image unchanged. For
 Windows, which upstream has no image for, it packages the official Windows release.
 
 ## Versions and provenance
