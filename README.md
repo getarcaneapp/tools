@@ -51,7 +51,7 @@ Windows, which upstream has no image for, it packages the official Windows relea
 
 Pinned versions, source URLs, and checksum verification details are tracked in
 [`checksums/manifest.md`](checksums/manifest.md) (generated from `build.yaml`
-during builds and updates) alongside the per-binary checksum files in `checksums/`.
+by `just deps update` and `just generate manifest`) alongside the per-binary checksum files in `checksums/`.
 `acfs` is built from source in-image at a pinned release tag of the
 [`getarcaneapp/kit`](https://github.com/getarcaneapp/kit) monorepo
 (tags `acfs/vX.Y.Z`); Go module dependencies are verified via sum.golang.org.
@@ -98,34 +98,59 @@ trivy image \
 ## Building
 
 The build is driven by `build.yaml` (versions, target platforms, BusyBox
-config flags, applet symlinks) and orchestrated by a `Justfile`.
+config flags, applet symlinks). It is the only place versions are set: the
+`Dockerfile` has no default versions, so build through `just`. The recipes live
+in `just/`, grouped by the root `Justfile`.
 
 Prereqs:
 
 - [`just`](https://just.systems/)
 - [`yq`](https://github.com/mikefarah/yq) v4+
 - `docker` with `buildx`
+- [`oras`](https://oras.land/), only for `just mirror trivy`
+- [`git-cliff`](https://git-cliff.org/) and [`gh`](https://cli.github.com/), only for `just release image`
 
 Common recipes:
 
 ```sh
-just                       # list commands
-just build                 # build and load ghcr.io/getarcaneapp/tools:dev
-just test                  # check the built image's runtime contract
-just test custom-image:tag # check another image
-just -- build --platform linux/arm64 # build for a specific platform
-just -- build --push --platform linux/amd64,linux/arm64 -t ghcr.io/getarcaneapp/tools:latest
-DRY_RUN=1 just update       # preview upstream version updates
-just update acfs           # update only ACFS
-just update                # update all versions, checksums, and the manifest
-DRY_RUN=1 just mirror       # resolve mirror digests without pushing
-just mirror                # mirror Trivy databases
-just clean                 # remove dist/
+just                                     # list commands
+just build image                         # build and load ghcr.io/getarcaneapp/tools:dev
+just build image my-tools:test           # build and load under another tag
+just build image --platform linux/arm64  # build for a specific platform
+just build image <tag> --push            # build every published platform and push
+just test image                          # check the built image's runtime contract
+just test image my-tools:test            # check another image
+just deps update acfs                    # update and commit one component
+just deps update all                     # update every component, one commit each
+just generate manifest                   # regenerate checksums/manifest.md
+just release config                      # print the inputs the build workflows use
+just mirror trivy --dry-run              # resolve mirror digests without pushing
+just mirror trivy                        # mirror Trivy databases
 ```
 
-`just update` updates every pinned version by default. Pass one or more
-component names (`alpine`, `trivy`, `busybox`, `go`, `acfs`, or `rustic`) to update only those
-inputs, for example `just update acfs`. Trivy, BusyBox, and Rustic checksums are refreshed
-from their official upstream release files. ACFS's release checksum manifest is
-validated by the updater and fetched again during the image build; Alpine is
-consumed as a container base image and has no local checksum file.
+`just deps update` takes `alpine`, `trivy`, `busybox`, `go`, `acfs`, `rustic`, or `all`. It
+writes the newest upstream version to `build.yaml`, refreshes the checksum file,
+regenerates the manifest, and commits each bumped component separately as
+`chore(deps): bump <component> to <version>`. It pushes nothing. After editing a
+version in `build.yaml` by hand, run `just generate manifest`.
+
+Trivy, BusyBox, and Rustic checksums come from their official upstream release files and
+are verified during the image build. ACFS has no checksum file because it is
+built from source at a pinned tag. Alpine and Go are consumed as container base
+images and have none either.
+
+## Releasing
+
+```sh
+just release image --test    # preview the next version and its changelog
+just release image           # release it from an up-to-date main
+just release image --minor   # force the bump: --patch, --minor, or --major
+just release image 1.2.3     # release an exact version
+```
+
+The version comes from the conventional commits since the latest tag: any `feat`
+is a minor bump, anything else is a patch. After you confirm, the recipe updates
+`CHANGELOG.md` and the manifest, commits, pushes the `vX.Y.Z` tag, and creates the
+GitHub release. The tag starts
+[`.depot/workflows/build.yaml`](.depot/workflows/build.yaml), which tests,
+publishes, and signs the image.

@@ -1,5 +1,6 @@
 # build.yaml — declarative inputs for the arcane-toolbox image build.
-# Edited by humans; consumed by the Justfile via yq (Mike Farah's Go yq, v4+).
+# Edited by humans; consumed by the just recipes and the Dockerfile via yq
+# (Mike Farah's Go yq, v4+). This is the only place versions are set.
 
 image:
   # Primary name (used for local dev tags); published to every entry in
@@ -44,8 +45,8 @@ rustic:
     - linux/arm64
 
 busybox:
-  # CONFIG_* keys forced to =y in the BusyBox .config. The Justfile appends
-  # =y when generating dist/busybox.config — encoding values directly here
+  # CONFIG_* keys forced to =y in the BusyBox .config. The Dockerfile
+  # appends =y in its config stage — encoding values directly here
   # would invite YAML truthy/falsy coercion (`y` -> true).
   config:
     - CONFIG_STATIC
@@ -77,7 +78,7 @@ busybox:
     - CONFIG_TEST
 
   # Names symlinked to /bin/busybox in the final image. Also asserted by
-  # validate.sh (each must exist as /bin/<name> and be executable).
+  # `just test image` (each must exist as /bin/<name> and be executable).
   applets:
     - sh
     - sleep

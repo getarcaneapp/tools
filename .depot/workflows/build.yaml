@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing version tag to validate and publish, for example v0.10.3"
+        description: "Existing version tag to validate and publish. For v0.11.1 and older, run this workflow from the tag itself"
         required: false
         type: string
         default: ""
@@ -41,19 +41,7 @@ jobs:
         uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
       - name: Resolve validation inputs from build.yaml
         id: cfg
-        run: |
-          just _prepare
-          {
-            echo "alpine=$(yq -r '.versions.alpine' build.yaml)"
-            echo "trivy=$(yq -r '.versions.trivy' build.yaml)"
-            echo "busybox=$(yq -r '.versions.busybox' build.yaml)"
-            echo "go=$(yq -r '.versions.go' build.yaml)"
-            echo "acfs=$(yq -r '.versions.acfs' build.yaml)"
-            echo "platform=$(yq -r '.platforms.validate' build.yaml)"
-            echo "windows=$(yq -r '.platforms.windows | join(",")' build.yaml)"
-            echo "rustic_platforms=$(yq -r '.rustic.platforms + .platforms.windows | join(",")' build.yaml)"
-            echo "tag=$(yq -r '.image.ci_tag' build.yaml)"
-          } >> "$GITHUB_OUTPUT"
+        run: just release config github-output
       - name: Build validation image
         uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
         with:
@@ -64,14 +52,9 @@ jobs:
           load: true
           push: false
           tags: ${{ steps.cfg.outputs.tag }}
-          build-args: |
-            ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
-            TRIVY_VERSION=${{ steps.cfg.outputs.trivy }}
-            BUSYBOX_VERSION=${{ steps.cfg.outputs.busybox }}
-            GO_VERSION=${{ steps.cfg.outputs.go }}
-            ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
+          build-args: ${{ steps.cfg.outputs.build_args }}
       - name: Validate runtime contract
-        run: just test "${{ steps.cfg.outputs.tag }}"
+        run: just test image "${{ steps.cfg.outputs.tag }}"
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build Windows image
@@ -80,6 +63,7 @@ jobs:
           context: .
           platforms: ${{ steps.cfg.outputs.windows }}
           push: false
+          build-args: ${{ steps.cfg.outputs.build_args }}
       - name: Build Rustic image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -87,6 +71,7 @@ jobs:
           target: rustic
           platforms: ${{ steps.cfg.outputs.rustic_platforms }}
           push: false
+          build-args: ${{ steps.cfg.outputs.build_args }}
 
   publish:
     if: >-
@@ -108,30 +93,7 @@ jobs:
           sudo chmod +x /usr/local/bin/yq
       - name: Resolve build inputs from build.yaml
         id: cfg
-        run: |
-          just _prepare
-          {
-            echo "alpine=$(yq -r '.versions.alpine' build.yaml)"
-            echo "trivy=$(yq -r '.versions.trivy' build.yaml)"
-            echo "busybox=$(yq -r '.versions.busybox' build.yaml)"
-            echo "go=$(yq -r '.versions.go' build.yaml)"
-            echo "acfs=$(yq -r '.versions.acfs' build.yaml)"
-            echo "busybox_windows=$(yq -r '.versions.busybox_windows' build.yaml)"
-            echo "rustic=$(yq -r '.versions.rustic' build.yaml)"
-            echo "rustic_platforms=$(yq -r '.rustic.platforms + .platforms.windows | join(",")' build.yaml)"
-            echo "linux=$(yq -r '.platforms.publish | join(",")' build.yaml)"
-            echo "platforms=$(yq -r '.platforms.publish + .platforms.windows | join(",")' build.yaml)"
-            echo "image=$(yq -r '.image.name' build.yaml)"
-            echo "images<<EOF"
-            yq -r '.image.targets | .[]' build.yaml
-            echo "EOF"
-            echo "rustic_images<<EOF"
-            yq -r '.rustic.targets | .[]' build.yaml
-            echo "EOF"
-            echo "rustic_tags<<EOF"
-            yq -r '.rustic.targets[] + ":v" + .versions.rustic' build.yaml
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+        run: just release config github-output
       - name: Set up Depot CLI
         uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
       - name: Install envsubst
@@ -167,14 +129,9 @@ jobs:
           project: np622krb2x
           context: .
           file: ./Dockerfile
-          platforms: ${{ steps.cfg.outputs.linux }}
+          platforms: ${{ steps.cfg.outputs.platforms }}
           push: true
-          build-args: |
-            ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
-            TRIVY_VERSION=${{ steps.cfg.outputs.trivy }}
-            BUSYBOX_VERSION=${{ steps.cfg.outputs.busybox }}
-            GO_VERSION=${{ steps.cfg.outputs.go }}
-            ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
+          build-args: ${{ steps.cfg.outputs.build_args }}
           tags: ${{ steps.cfg.outputs.image }}:linux
           labels: ${{ steps.meta.outputs.labels }}
           provenance: true
@@ -185,15 +142,10 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: ${{ steps.cfg.outputs.platforms }}
+          platforms: ${{ steps.cfg.outputs.all_platforms }}
           push: true
           build-contexts: tools-linux=docker-image://${{ steps.cfg.outputs.image }}@${{ steps.linux.outputs.digest }}
-          build-args: |
-            ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
-            TRIVY_VERSION=${{ steps.cfg.outputs.trivy }}
-            BUSYBOX_WINDOWS_VERSION=${{ steps.cfg.outputs.busybox_windows }}
-            GO_VERSION=${{ steps.cfg.outputs.go }}
-            ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
+          build-args: ${{ steps.cfg.outputs.build_args }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: true
@@ -214,9 +166,7 @@ jobs:
           target: rustic
           platforms: ${{ steps.cfg.outputs.rustic_platforms }}
           push: true
-          build-args: |
-            ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
-            RUSTIC_VERSION=${{ steps.cfg.outputs.rustic }}
+          build-args: ${{ steps.cfg.outputs.build_args }}
           tags: ${{ steps.cfg.outputs.rustic_tags }}
           labels: org.opencontainers.image.source=https://github.com/getarcaneapp/tools
       - name: Sign Rustic image
@@ -236,7 +186,7 @@ jobs:
         run: |
           {
             echo "Published images:" ${IMAGES}
-            echo "Published platforms: ${{ steps.cfg.outputs.platforms }}"
+            echo "Published platforms: ${{ steps.cfg.outputs.all_platforms }}"
             echo "Published digest: ${{ steps.build.outputs.digest }}"
             echo "Published Rustic images:" ${RUSTIC_TAGS}
             echo "Published Rustic digest: ${{ steps.rustic.outputs.digest }}"
