@@ -130,7 +130,6 @@ WORKDIR /busybox
 
 COPY dist/applets.txt /tmp/applets.txt
 
-# Release tags end in the commit they were cut from, which pins the source.
 RUN git rev-parse HEAD | grep "^${BUSYBOX_WINDOWS_VERSION##*-g}" && \
     make mingw64_defconfig && \
     make -j"$(nproc)" && \
@@ -168,8 +167,6 @@ RUN rustic_file="rustic-v${RUSTIC_VERSION}-x86_64-pc-windows-gnu.tar.gz" && \
     sha256sum -c /checksums/rustic.sha256 && \
     tar -xzf "${rustic_file}" rustic.exe
 
-# Windows containers must match the host's Windows build. No Windows stage may use
-# RUN, so that Linux builders can assemble them.
 FROM mcr.microsoft.com/windows/nanoserver:ltsc2022 AS nanoserver-10.0.20348
 FROM mcr.microsoft.com/windows/nanoserver:ltsc2025 AS nanoserver-10.0.26100
 

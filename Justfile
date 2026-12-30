@@ -211,7 +211,6 @@ update *components:
             exit 1
         fi
 
-        # Tags are FRP-<build>-g<commit>.
         busybox_windows_version="$(
             git ls-remote --tags \
                 https://github.com/rmyorston/busybox-w32 \
@@ -260,7 +259,6 @@ update *components:
         validate_version rustic "$rustic_version" '^[0-9]+\.[0-9]+\.[0-9]+$'
 
         rustic_file="rustic-v${rustic_version}-x86_64-pc-windows-gnu.tar.gz"
-        # Upstream publishes the bare hash, without the file name.
         printf '%s  %s\n' "$(curl -fsSL \
             "https://github.com/rustic-rs/rustic/releases/download/v${rustic_version}/${rustic_file}.sha256" \
             | tr -d '[:space:]')" "$rustic_file" > "${temp_dir}/rustic.sha256"

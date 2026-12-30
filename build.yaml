@@ -31,13 +31,10 @@ platforms:
     - linux/arm64
     - linux/ppc64le
     - linux/s390x
-  # Windows containers must match the host's Windows build: Server 2022 and 2025.
   windows:
     - windows(10.0.20348)/amd64
     - windows(10.0.26100)/amd64
 
-# Rustic for Arcane backups: upstream's Linux image as is, plus platforms.windows,
-# which upstream does not publish.
 rustic:
   targets:
     - ghcr.io/getarcaneapp/rustic
