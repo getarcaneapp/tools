@@ -32,8 +32,8 @@ platforms:
     - linux/ppc64le
     - linux/s390x
   windows:
-    - windows(10.0.20348)/amd64
     - windows(10.0.26100)/amd64
+    - windows(10.0.20348)/amd64
 
 rustic:
   targets:

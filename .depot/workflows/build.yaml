@@ -175,7 +175,7 @@ jobs:
             BUSYBOX_VERSION=${{ steps.cfg.outputs.busybox }}
             GO_VERSION=${{ steps.cfg.outputs.go }}
             ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.cfg.outputs.image }}:linux
           labels: ${{ steps.meta.outputs.labels }}
           provenance: true
       - name: Set up Docker Buildx
@@ -197,6 +197,15 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: true
+      - name: Sign published image
+        env:
+          IMAGES: ${{ steps.cfg.outputs.images }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          for image in ${IMAGES}; do
+            cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.build.outputs.digest }}"
+          done
       - name: Build and publish Rustic image
         id: rustic
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -210,26 +219,25 @@ jobs:
             RUSTIC_VERSION=${{ steps.cfg.outputs.rustic }}
           tags: ${{ steps.cfg.outputs.rustic_tags }}
           labels: org.opencontainers.image.source=https://github.com/getarcaneapp/tools
-      - name: Sign published images
+      - name: Sign Rustic image
         env:
-          IMAGES: ${{ steps.cfg.outputs.images }}
-          RUSTIC_IMAGES: ${{ steps.cfg.outputs.rustic_images }}
+          IMAGES: ${{ steps.cfg.outputs.rustic_images }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
           for image in ${IMAGES}; do
-            cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.build.outputs.digest }}"
-          done
-          for image in ${RUSTIC_IMAGES}; do
             cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.rustic.outputs.digest }}"
           done
 
       - name: Record published digest
+        env:
+          IMAGES: ${{ steps.cfg.outputs.images }}
+          RUSTIC_TAGS: ${{ steps.cfg.outputs.rustic_tags }}
         run: |
           {
-            echo "Published images: $(printf '%s ' ${{ steps.cfg.outputs.images }})"
+            echo "Published images:" ${IMAGES}
             echo "Published platforms: ${{ steps.cfg.outputs.platforms }}"
             echo "Published digest: ${{ steps.build.outputs.digest }}"
-            echo "Published Rustic images: $(printf '%s ' ${{ steps.cfg.outputs.rustic_tags }})"
+            echo "Published Rustic images:" ${RUSTIC_TAGS}
             echo "Published Rustic digest: ${{ steps.rustic.outputs.digest }}"
           } >> "$GITHUB_STEP_SUMMARY"
