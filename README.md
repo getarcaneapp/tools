@@ -105,8 +105,8 @@ just build image --platform linux/arm64  # build for a specific platform
 just build image <tag> --push            # build every published platform and push
 just test image                          # check the built image's runtime contract
 just test image my-tools:test            # check another image
-just deps update acfs                    # update one component
-just deps update all                     # update every component
+just deps update acfs                    # update and commit one component
+just deps update all                     # update every component, one commit each
 just generate manifest                   # regenerate checksums/manifest.md
 just release config                      # print the inputs the build workflows use
 just mirror trivy --dry-run              # resolve mirror digests without pushing
@@ -115,7 +115,8 @@ just mirror trivy                        # mirror Trivy databases
 
 `just deps update` takes `alpine`, `trivy`, `busybox`, `go`, `acfs`, or `all`. It
 writes the newest upstream version to `build.yaml`, refreshes the checksum file,
-and regenerates the manifest; review the result with `git diff`. After editing a
+regenerates the manifest, and commits each bumped component separately as
+`chore(deps): bump <component> to <version>`. It pushes nothing. After editing a
 version in `build.yaml` by hand, run `just generate manifest`.
 
 Trivy and BusyBox checksums come from their official upstream release files and

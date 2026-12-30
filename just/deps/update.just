@@ -12,14 +12,14 @@ all: alpine trivy busybox go acfs
 
 # Latest stable release branch
 [script('bash')]
-alpine:
+alpine: _clean
     set -euo pipefail
     version=$(curl -fsSL https://alpinelinux.org/releases.json | yq -p json -r '.latest_stable' | sed 's/^v//')
     {{ just_executable() }} deps update _set alpine "$version" '^[0-9]+\.[0-9]+$'
 
 # Latest stable release and its checksums
 [script('bash')]
-trivy:
+trivy: _clean
     set -euo pipefail
     # The releases/latest web page is not always reachable, so read the tags over git.
     # A tag whose release assets are not published yet fails at the checksum download.
@@ -36,12 +36,12 @@ trivy:
         fi
         checksums+=("$match")
     done
-    {{ just_executable() }} deps update _set trivy "$version" '{{ semver }}'
     printf '%s\n' "${checksums[@]}" > checksums/trivy.txt
+    {{ just_executable() }} deps update _set trivy "$version" '{{ semver }}'
 
 # Latest release and its checksum
 [script('bash')]
-busybox:
+busybox: _clean
     set -euo pipefail
     version=$(curl -fsSL https://busybox.net/downloads/ |
         grep -Eo 'busybox-[0-9]+\.[0-9]+\.[0-9]+\.tar\.bz2' |
@@ -52,26 +52,34 @@ busybox:
         echo "Invalid upstream checksum for $file: $checksum" >&2
         exit 1
     fi
-    {{ just_executable() }} deps update _set busybox "$version" '{{ semver }}'
     printf '%s\n' "$checksum" > checksums/busybox.sha256
+    {{ just_executable() }} deps update _set busybox "$version" '{{ semver }}'
 
 # Latest stable Go release, used to build ACFS
 [script('bash')]
-go:
+go: _clean
     set -euo pipefail
     version=$(curl -fsSL 'https://go.dev/dl/?mode=json' | yq -p json -r '[.[] | select(.stable)][0].version' | sed 's/^go//')
     {{ just_executable() }} deps update _set go "$version" '{{ semver }}'
 
 # Latest acfs/vX.Y.Z tag in getarcaneapp/kit
 [script('bash')]
-acfs:
+acfs: _clean
     set -euo pipefail
     # Annotated tags are also listed as a peeled ^{} entry.
     version=$(git ls-remote --tags https://github.com/getarcaneapp/kit 'refs/tags/acfs/v*' |
         cut -d/ -f4 | grep -v '\^{}$' | sort -V | tail -n1 | sed 's/^v//')
     {{ just_executable() }} deps update _set acfs "$version" '{{ semver_prerelease }}'
 
-# Check a version's format, write it to build.yaml, and regenerate the manifest
+# Each bump commits build.yaml and checksums/ whole, so refuse to sweep in unrelated edits
+[script('bash')]
+_clean:
+    if ! git diff --quiet HEAD -- build.yaml checksums; then
+        echo 'build.yaml or checksums/ has uncommitted changes; commit them first.' >&2
+        exit 1
+    fi
+
+# Check a version's format, write it to build.yaml, regenerate the manifest, and commit the bump
 [script('bash')]
 _set component version pattern:
     set -euo pipefail
@@ -88,5 +96,10 @@ _set component version pattern:
         echo "Could not write {{ component }} $version to build.yaml" >&2
         exit 1
     fi
-    echo "{{ component }}: $current -> $version"
     {{ just_executable() }} generate manifest
+    if git diff --quiet HEAD -- build.yaml checksums; then
+        echo "{{ component }}: $version is already the latest"
+        exit 0
+    fi
+    echo "{{ component }}: $current -> $version"
+    git commit --quiet -m "chore(deps): bump {{ component }} to $version" -- build.yaml checksums
