@@ -1,3 +1,18 @@
+## v0.13.0
+
+### New features
+
+* add linux/riscv64 image and switch runtime to distroless([1fef46e](https://github.com/getarcaneapp/tools/commit/1fef46eb17fbb84d75a4f02559ba64ae51ba7bcf) by @kmendell)
+* publish a latest tag for the Rustic image ([#31](https://github.com/getarcaneapp/tools/pull/31) by @kmendell)
+
+### Other
+
+* cancel superseded build workflow runs([1887aba](https://github.com/getarcaneapp/tools/commit/1887abac062e3e985b20476910946c5aaa6d6a00) by @kmendell)
+
+
+
+**Full Changelog**: https://github.com/getarcaneapp/tools/compare/v0.12.0...v0.13.0
+
 ## v0.12.0
 
 ### New features
