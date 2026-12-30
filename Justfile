@@ -14,15 +14,19 @@ _prepare:
     busybox_version="$(yq -r '.versions.busybox' "$config")"
     go_version="$(yq -r '.versions.go' "$config")"
     acfs_version="$(yq -r '.versions.acfs' "$config")"
+    busybox_windows_version="$(yq -r '.versions.busybox_windows' "$config")"
+    rustic_version="$(yq -r '.versions.rustic' "$config")"
 
     mkdir -p dist
     yq -r '.busybox.config[] | . + "=y"' "$config" > dist/busybox.config
     yq -r '.busybox.applets[]' "$config" > dist/applets.txt
 
-    printf '# Runtime Binary Manifest\n\nGenerated from `build.yaml`; run `just _prepare` to regenerate.\n\nFirst-party binaries shipped in the final runtime image.\n\n| Binary | Version | Build toolchain | Source | Checksum | License |\n|---|---|---|---|---|---|\n| ACFS | %s | Go %s | <https://github.com/getarcaneapp/kit/releases/tag/acfs/v%s> | Built from source in-image at the pinned kit tag (module checksums verified via sum.golang.org) | BSD-3-Clause |\n\nThird-party binaries shipped in the final runtime image.\n\n| Binary | Version | Source | Checksum | License |\n|---|---|---|---|---|\n| Trivy | %s | <https://github.com/aquasecurity/trivy/releases/tag/v%s> | [trivy.txt](trivy.txt) | Apache-2.0 |\n| BusyBox | %s | <https://busybox.net/downloads/busybox-%s.tar.bz2> | [busybox.sha256](busybox.sha256) | GPL-2.0-only |\n\nThe ACFS binary is built from source in-image from the pinned kit\nmonorepo tag, with Go module checksums verified via sum.golang.org. The CA certificate bundle is copied from\nAlpine %s during the build and is not treated as a separately versioned\nexecutable binary.\n' \
+    printf '# Runtime Binary Manifest\n\nGenerated from `build.yaml`; run `just _prepare` to regenerate.\n\nFirst-party binaries shipped in the final runtime image.\n\n| Binary | Version | Build toolchain | Source | Checksum | License |\n|---|---|---|---|---|---|\n| ACFS | %s | Go %s | <https://github.com/getarcaneapp/kit/releases/tag/acfs/v%s> | Built from source in-image at the pinned kit tag (module checksums verified via sum.golang.org) | BSD-3-Clause |\n\nThird-party binaries shipped in the final runtime image.\n\n| Binary | Version | Source | Checksum | License |\n|---|---|---|---|---|\n| Trivy | %s | <https://github.com/aquasecurity/trivy/releases/tag/v%s> | [trivy.txt](trivy.txt) | Apache-2.0 |\n| BusyBox | %s | <https://busybox.net/downloads/busybox-%s.tar.bz2> | [busybox.sha256](busybox.sha256) | GPL-2.0-only |\n| BusyBox for Windows | %s | <https://github.com/rmyorston/busybox-w32/tree/%s> | Built from source in-image at the commit named in the tag | GPL-2.0-only |\n| Rustic (`rustic` image, Windows only) | %s | <https://github.com/rustic-rs/rustic/releases/tag/v%s> | [rustic.sha256](rustic.sha256) | Apache-2.0 OR MIT |\n\nThe ACFS binary is built from source in-image from the pinned kit\nmonorepo tag, with Go module checksums verified via sum.golang.org. The CA certificate bundle is copied from\nAlpine %s during the build and is not treated as a separately versioned\nexecutable binary.\n' \
         "$acfs_version" "$go_version" "$acfs_version" \
         "$trivy_version" "$trivy_version" \
         "$busybox_version" "$busybox_version" \
+        "$busybox_windows_version" "$busybox_windows_version" \
+        "$rustic_version" "$rustic_version" \
         "$alpine_version" \
         > checksums/manifest.md
 
@@ -33,7 +37,7 @@ build *args: _prepare
     set -euo pipefail
 
     build_args=()
-    for component in alpine trivy busybox go acfs; do
+    for component in alpine trivy busybox busybox_windows go acfs rustic; do
         version="$(yq -r ".versions.$component" build.yaml)"
         build_args+=(--build-arg "$(printf '%s' "$component" | tr '[:lower:]' '[:upper:]')_VERSION=$version")
     done
@@ -55,7 +59,7 @@ test tag="":
     tag="{{ tag }}"
     ./scripts/validate.sh "${tag:-$(yq -r '.image.local_tag' build.yaml)}"
 
-# Update pinned versions and checksums. Components: alpine, trivy, busybox, go, acfs, all.
+# Update pinned versions and checksums. Components: alpine, trivy, busybox, busybox_windows, go, acfs, all, and rustic (never part of all).
 [positional-arguments]
 update *components:
     #!/usr/bin/env bash
@@ -69,6 +73,8 @@ update *components:
     update_busybox=0
     update_go=0
     update_acfs=0
+    update_busybox_windows=0
+    update_rustic=0
 
     if [ "$#" -eq 0 ]; then
         set -- all
@@ -82,6 +88,7 @@ update *components:
                 update_busybox=1
                 update_go=1
                 update_acfs=1
+                update_busybox_windows=1
                 ;;
             go)
                 update_go=1
@@ -98,9 +105,15 @@ update *components:
             acfs)
                 update_acfs=1
                 ;;
+            busybox_windows)
+                update_busybox_windows=1
+                ;;
+            rustic)
+                update_rustic=1
+                ;;
             *)
                 printf 'update: unknown component: %s\n' "$component" >&2
-                printf 'valid components: all, alpine, trivy, busybox, go, acfs\n' >&2
+                printf 'valid components: all, alpine, trivy, busybox, busybox_windows, go, acfs, rustic\n' >&2
                 exit 2
                 ;;
         esac
@@ -159,8 +172,8 @@ update *components:
             -o "${temp_dir}/trivy-upstream.txt"
 
         : > "${temp_dir}/trivy.txt"
-        for trivy_arch in 32bit 64bit ARM ARM64 PPC64LE s390x; do
-            trivy_file="trivy_${trivy_version}_Linux-${trivy_arch}.tar.gz"
+        for trivy_asset in Linux-{32bit,64bit,ARM,ARM64,PPC64LE,s390x}.tar.gz windows-64bit.zip; do
+            trivy_file="trivy_${trivy_version}_${trivy_asset}"
             matches="$(
                 grep -E "^[0-9a-f]{64}  ${trivy_file}$" \
                     "${temp_dir}/trivy-upstream.txt" || true
@@ -229,6 +242,42 @@ update *components:
             '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'
     fi
 
+    if [ "$update_busybox_windows" -eq 1 ]; then
+        # Tags are FRP-<build>-g<commit>.
+        busybox_windows_version="$(
+            git ls-remote --tags \
+                https://github.com/rmyorston/busybox-w32 \
+                'refs/tags/FRP-*' \
+            | cut -d/ -f3 | grep -v '\^{}$' | sort -V | tail -n 1
+        )"
+        validate_version busybox_windows "$busybox_windows_version" \
+            '^FRP-[0-9]+-g[0-9a-f]+$'
+    fi
+
+    if [ "$update_rustic" -eq 1 ]; then
+        rustic_tag="$(
+            git ls-remote --tags \
+                https://github.com/rustic-rs/rustic \
+                'refs/tags/v*' \
+            | cut -d/ -f3 | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n 1
+        )"
+        rustic_version="${rustic_tag#v}"
+        validate_version rustic "$rustic_version" '^[0-9]+\.[0-9]+\.[0-9]+$'
+
+        rustic_file="rustic-v${rustic_version}-x86_64-pc-windows-gnu.tar.gz"
+        # Upstream publishes the bare hash, without the file name.
+        printf '%s  %s\n' "$(curl -fsSL \
+            "https://github.com/rustic-rs/rustic/releases/download/v${rustic_version}/${rustic_file}.sha256" \
+            | tr -d '[:space:]')" "$rustic_file" > "${temp_dir}/rustic.sha256"
+        if ! grep -Eq "^[0-9a-f]{64}  ${rustic_file}$" \
+            "${temp_dir}/rustic.sha256"; then
+            printf 'update: invalid checksum file for %s\n' \
+                "$rustic_file" >&2
+            exit 1
+        fi
+    fi
+
     printf 'Resolved versions:\n'
     if [ "$update_alpine" -eq 1 ]; then
         printf '  alpine:  %s -> %s\n' \
@@ -249,6 +298,14 @@ update *components:
     if [ "$update_acfs" -eq 1 ]; then
         printf '  acfs:    %s -> %s\n' \
             "$(yq -r '.versions.acfs' "$config_file")" "$acfs_version"
+    fi
+    if [ "$update_busybox_windows" -eq 1 ]; then
+        printf '  busybox_windows: %s -> %s\n' \
+            "$(yq -r '.versions.busybox_windows' "$config_file")" "$busybox_windows_version"
+    fi
+    if [ "$update_rustic" -eq 1 ]; then
+        printf '  rustic:  %s -> %s\n' \
+            "$(yq -r '.versions.rustic' "$config_file")" "$rustic_version"
     fi
 
     if [ "$dry_run" = "1" ]; then
@@ -307,6 +364,13 @@ update *components:
     fi
     if [ "$update_acfs" -eq 1 ]; then
         update_version acfs ACFS_VERSION "$acfs_version"
+    fi
+    if [ "$update_busybox_windows" -eq 1 ]; then
+        update_version busybox_windows BUSYBOX_WINDOWS_VERSION "$busybox_windows_version"
+    fi
+    if [ "$update_rustic" -eq 1 ]; then
+        update_version rustic RUSTIC_VERSION "$rustic_version"
+        cp "${temp_dir}/rustic.sha256" checksums/rustic.sha256
     fi
 
     just _prepare

@@ -32,6 +32,17 @@ The final image is built `FROM scratch` and contains only:
   - `/tmp` (mode `1777`)
   - `/root/.cache`
 
+## Windows
+
+The same tags include variants for Windows Server 2022 and 2025 (`windows/amd64`),
+used by Arcane agents on Windows container hosts. They are built on `nanoserver`
+with the same commands at the same paths, as `.exe` files. BusyBox comes from
+[busybox-w32](https://github.com/rmyorston/busybox-w32), which has no `chown`.
+
+This repo also publishes `ghcr.io/getarcaneapp/rustic:vX.Y.Z` for those hosts: the
+official Rustic Windows release, which upstream does not publish as an image.
+The Windows images are assembled on Linux builders, so their stages must not use `RUN`.
+
 ## Versions and provenance
 
 Pinned versions, source URLs, and checksum verification details are tracked in
@@ -108,9 +119,10 @@ just mirror                # mirror Trivy databases
 just clean                 # remove dist/
 ```
 
-`just update` updates every pinned version by default. Pass one or more
-component names (`alpine`, `trivy`, `busybox`, `go`, or `acfs`) to update only those
-inputs, for example `just update acfs`. Trivy and BusyBox checksums are refreshed
+`just update` updates every pinned version by default, except `rustic`, which must
+match the version Arcane pins. Pass one or more component names (`alpine`, `trivy`,
+`busybox`, `busybox_windows`, `go`, `acfs`, or `rustic`) to update only those
+inputs, for example `just update acfs`. Trivy, BusyBox, and Rustic checksums are refreshed
 from their official upstream release files. ACFS's release checksum manifest is
 validated by the updater and fetched again during the image build; Alpine is
 consumed as a container base image and has no local checksum file.

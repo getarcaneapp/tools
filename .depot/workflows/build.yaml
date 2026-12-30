@@ -50,6 +50,7 @@ jobs:
             echo "go=$(yq -r '.versions.go' build.yaml)"
             echo "acfs=$(yq -r '.versions.acfs' build.yaml)"
             echo "platform=$(yq -r '.platforms.validate' build.yaml)"
+            echo "windows=$(yq -r '.platforms.windows | join(",")' build.yaml)"
             echo "tag=$(yq -r '.image.ci_tag' build.yaml)"
           } >> "$GITHUB_OUTPUT"
       - name: Build validation image
@@ -70,6 +71,15 @@ jobs:
             ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
       - name: Validate runtime contract
         run: just test "${{ steps.cfg.outputs.tag }}"
+      - name: Build Windows image
+        uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
+        with:
+          project: np622krb2x
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ steps.cfg.outputs.windows }}
+          push: false
+
   publish:
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
@@ -98,7 +108,11 @@ jobs:
             echo "busybox=$(yq -r '.versions.busybox' build.yaml)"
             echo "go=$(yq -r '.versions.go' build.yaml)"
             echo "acfs=$(yq -r '.versions.acfs' build.yaml)"
-            echo "platforms=$(yq -r '.platforms.publish | join(",")' build.yaml)"
+            echo "busybox_windows=$(yq -r '.versions.busybox_windows' build.yaml)"
+            echo "rustic=$(yq -r '.versions.rustic' build.yaml)"
+            echo "rustic_image=$(yq -r '.rustic.name' build.yaml)"
+            echo "windows=$(yq -r '.platforms.windows | join(",")' build.yaml)"
+            echo "platforms=$(yq -r '.platforms.publish + .platforms.windows | join(",")' build.yaml)"
             echo "images<<EOF"
             yq -r '.image.targets | .[]' build.yaml
             echo "EOF"
@@ -146,10 +160,26 @@ jobs:
             BUSYBOX_VERSION=${{ steps.cfg.outputs.busybox }}
             GO_VERSION=${{ steps.cfg.outputs.go }}
             ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
+            BUSYBOX_WINDOWS_VERSION=${{ steps.cfg.outputs.busybox_windows }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: true
-      - name: Sign published image
+      - name: Build and publish Windows Rustic image
+        id: rustic
+        uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
+        with:
+          project: np622krb2x
+          context: .
+          file: ./Dockerfile
+          target: rustic
+          platforms: ${{ steps.cfg.outputs.windows }}
+          push: true
+          build-args: |
+            ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
+            RUSTIC_VERSION=${{ steps.cfg.outputs.rustic }}
+          tags: ${{ steps.cfg.outputs.rustic_image }}:v${{ steps.cfg.outputs.rustic }}
+          labels: org.opencontainers.image.source=https://github.com/getarcaneapp/tools
+      - name: Sign published images
         env:
           IMAGES: ${{ steps.cfg.outputs.images }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
@@ -158,6 +188,7 @@ jobs:
           for image in ${IMAGES}; do
             cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${image}@${{ steps.build.outputs.digest }}"
           done
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${{ steps.cfg.outputs.rustic_image }}@${{ steps.rustic.outputs.digest }}"
 
       - name: Record published digest
         run: |
@@ -165,4 +196,5 @@ jobs:
             echo "Published images: $(printf '%s ' ${{ steps.cfg.outputs.images }})"
             echo "Published platforms: ${{ steps.cfg.outputs.platforms }}"
             echo "Published digest: ${{ steps.build.outputs.digest }}"
+            echo "Published Rustic image: ${{ steps.cfg.outputs.rustic_image }}:v${{ steps.cfg.outputs.rustic }}@${{ steps.rustic.outputs.digest }}"
           } >> "$GITHUB_STEP_SUMMARY"
