@@ -9,7 +9,6 @@ list:
 [script('bash')]
 manifest:
     set -euo pipefail
-    alpine=$(yq -er '.versions.alpine' build.yaml)
     trivy=$(yq -er '.versions.trivy' build.yaml)
     busybox=$(yq -er '.versions.busybox' build.yaml)
     go=$(yq -er '.versions.go' build.yaml)
@@ -31,13 +30,13 @@ manifest:
 
     | Binary | Version | Source | Checksum | License |
     |---|---|---|---|---|
-    | Trivy | $trivy | <https://github.com/aquasecurity/trivy/releases/tag/v$trivy> | [trivy.txt](trivy.txt) | Apache-2.0 |
+    | Trivy | $trivy | <https://github.com/aquasecurity/trivy/releases/tag/v$trivy> | [trivy.txt](trivy.txt); riscv64 is built from source in-image | Apache-2.0 |
     | BusyBox | $busybox | <https://busybox.net/downloads/busybox-$busybox.tar.bz2> | [busybox.sha256](busybox.sha256) | GPL-2.0-only |
     | BusyBox for Windows | $busybox_windows | <https://github.com/rmyorston/busybox-w32/tree/$busybox_windows> | Built from source in-image at the commit named in the tag | GPL-2.0-only |
     | Rustic (\`rustic\` image) | $rustic | <https://github.com/rustic-rs/rustic/releases/tag/v$rustic> | [rustic.sha256](rustic.sha256) for Windows; Linux is the upstream image | Apache-2.0 OR MIT |
 
     The ACFS binary is built from source in-image from the pinned kit
-    monorepo tag, with Go module checksums verified via sum.golang.org. The CA certificate bundle is copied from
-    Alpine $alpine during the build and is not treated as a separately versioned
-    executable binary.
+    monorepo tag, with Go module checksums verified via sum.golang.org. The CA certificate bundle comes from
+    the \`gcr.io/distroless/static-debian13\` base image and is not treated as a separately
+    versioned executable binary.
     MANIFEST

@@ -29,6 +29,7 @@ RUN case "${TARGETARCH}/${TARGETVARIANT}" in \
     arm64/*) acfs_goarch='arm64' ;; \
     arm/v7) acfs_goarch='arm' ;; \
     ppc64le/*) acfs_goarch='ppc64le' ;; \
+    riscv64/*) acfs_goarch='riscv64' ;; \
     s390x/*) acfs_goarch='s390x' ;; \
     *) echo "unsupported TARGETARCH/TARGETVARIANT: ${TARGETARCH}/${TARGETVARIANT}" >&2; exit 1 ;; \
     esac && \
@@ -40,18 +41,26 @@ RUN case "${TARGETARCH}/${TARGETVARIANT}" in \
       -ldflags "-s -w -X ${acfs_pkg}.Version=v${ACFS_VERSION} -X ${acfs_pkg}.Revision=$(git rev-parse HEAD) -X ${acfs_pkg}.BuildTime=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)" \
       -o "/out/usr/local/bin/acfs$(env ${acfs_goenv} go env GOEXE)" ./cmd
 
-FROM --platform=$BUILDPLATFORM alpine:${ALPINE_VERSION} AS trivy-fetcher
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS trivy-fetcher
 ARG TARGETARCH
 ARG TARGETVARIANT
 ARG TRIVY_VERSION
 
-RUN apk add --no-cache ca-certificates curl tar
+RUN apk add --no-cache curl tar
 
 WORKDIR /work
 
 COPY checksums/trivy.txt /checksums/trivy_checksums.txt
 
-RUN case "${TARGETARCH}/${TARGETVARIANT}" in \
+# Trivy publishes no riscv64 binary, so that one is compiled from the same release.
+RUN if [ "${TARGETARCH}" = riscv64 ]; then \
+      CGO_ENABLED=0 GOOS=linux GOARCH=riscv64 go install -trimpath \
+        -ldflags "-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=${TRIVY_VERSION}" \
+        "github.com/aquasecurity/trivy/cmd/trivy@v${TRIVY_VERSION}" && \
+      install -Dm755 "$(find /go/bin -name trivy)" /out/usr/local/bin/trivy; \
+      exit; \
+    fi; \
+    case "${TARGETARCH}/${TARGETVARIANT}" in \
     amd64/*) trivy_arch='64bit' ;; \
     386/*) trivy_arch='32bit' ;; \
     arm64/*) trivy_arch='ARM64' ;; \
@@ -64,8 +73,7 @@ RUN case "${TARGETARCH}/${TARGETVARIANT}" in \
     curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${trivy_file}" && \
     grep "  ${trivy_file}$" /checksums/trivy_checksums.txt | sha256sum -c - && \
     tar -xzf "${trivy_file}" trivy && \
-    install -Dm755 trivy /out/usr/local/bin/trivy && \
-    install -Dm644 /etc/ssl/certs/ca-certificates.crt /out/etc/ssl/certs/ca-certificates.crt
+    install -Dm755 trivy /out/usr/local/bin/trivy
 
 # Later stages copy these files, not build.yaml, so other edits to it don't recompile BusyBox.
 FROM --platform=$BUILDPLATFORM alpine:${ALPINE_VERSION} AS config
@@ -107,20 +115,19 @@ RUN make allnoconfig && \
 RUN make -j"$(getconf _NPROCESSORS_ONLN)"
 
 RUN install -Dm755 busybox /out/bin/busybox && \
-    mkdir -p /out/tmp /out/root/.cache && \
+    mkdir -p /out/root/.cache && \
     while IFS= read -r applet; do \
       [ -n "${applet}" ] || continue; \
       ln -s /bin/busybox "/out/bin/${applet}"; \
-    done < /tmp/applets.txt && \
-    chmod 1777 /out/tmp
+    done < /tmp/applets.txt
 
-FROM scratch AS busybox-runtime
+# Distroless isn't published for linux/386 (32-bit x86), so 386 builds use the amd64 base.
+# That is safe because the base contains no compiled programs.
+FROM --platform=${TARGETPLATFORM/386/amd64} gcr.io/distroless/static-debian13 AS busybox-runtime
 COPY --from=busybox-builder /out/bin/ /bin/
-COPY --from=busybox-builder /out/tmp /tmp
 COPY --from=busybox-builder /out/root/.cache /root/.cache
 
 ENV PATH="/usr/local/bin:/bin" \
-    SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt" \
     TMPDIR="/tmp" \
     XDG_CACHE_HOME="/root/.cache"
 
@@ -198,7 +205,6 @@ COPY --from=acfs-builder /out/usr/local/bin/ /usr/local/bin/
 
 FROM busybox-runtime AS tools-linux
 COPY --from=trivy-fetcher /out/usr/local/bin/trivy /usr/local/bin/trivy
-COPY --from=trivy-fetcher /out/etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=acfs-builder /out/usr/local/bin/acfs /usr/local/bin/acfs
 
 FROM tools-${TARGETOS}

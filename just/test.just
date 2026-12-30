@@ -170,9 +170,10 @@ _metadata tag:
 [script('bash')]
 _writable tag:
     set -euo pipefail
-    echo '==> tmp and cache paths are writable'
+    echo '==> tmp and cache paths are writable, and the CA bundle is present'
     docker run --rm {{ quote(tag) }} sh -ceu '
-      test -w /tmp
+      test "$(stat -c %a /tmp)" = 1777
+      test -s "$SSL_CERT_FILE"
       mkdir -p /root/.cache
       test -w /root/.cache
     '

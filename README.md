@@ -4,7 +4,11 @@ Minimal runtime toolbox image for Arcane volume browsing, security scans and oth
 
 ## What this image contains
 
-The final image is built `FROM scratch` and contains only:
+The final image is built on
+[`gcr.io/distroless/static-debian13`](https://github.com/GoogleContainerTools/distroless),
+which provides the CA certificates, time zone data, and `/etc/passwd`. Distroless isn't published
+for `linux/386`, so that image uses the `amd64` base, which contains no compiled programs.
+On top of the base, the image adds only:
 
 - `trivy` (installed at `/usr/local/bin/trivy`)
 - The first-party `acfs` binary (installed at `/usr/local/bin/acfs`)
@@ -27,10 +31,12 @@ The final image is built `FROM scratch` and contains only:
   - `test`
   - `chown`
   - `chmod`
+- A writable cache directory at `/root/.cache`
+
+The base also provides these paths, which Arcane relies on:
+
 - CA certificates bundle at `/etc/ssl/certs/ca-certificates.crt`
-- Writable runtime directories:
-  - `/tmp` (mode `1777`)
-  - `/root/.cache`
+- Writable `/tmp` (mode `1777`)
 
 ## Windows
 
@@ -135,9 +141,11 @@ regenerates the manifest, and commits each bumped component separately as
 version in `build.yaml` by hand, run `just generate manifest`.
 
 Trivy, BusyBox, and Rustic checksums come from their official upstream release files and
-are verified during the image build. ACFS has no checksum file because it is
-built from source at a pinned tag. Alpine and Go are consumed as container base
-images and have none either.
+are verified during the image build. Trivy has no riscv64 release, so that binary is compiled
+from the same version, with Go modules verified via sum.golang.org. ACFS has no checksum file because it is
+built from source at a pinned tag. Alpine, Go, and distroless are consumed as container
+base images and have none either. Distroless has no version tags, so each build uses its
+current Debian 13 image.
 
 ## Releasing
 
