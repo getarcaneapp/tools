@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1.7
 
-ARG ALPINE_VERSION=3.25
-ARG TRIVY_VERSION=0.77.0
-ARG BUSYBOX_VERSION=1.38.0
-ARG GO_VERSION=1.27.5
-ARG ACFS_VERSION=0.11.0
+# Versions come from build.yaml; `just build image` passes them in.
+ARG ALPINE_VERSION
+ARG TRIVY_VERSION
+ARG BUSYBOX_VERSION
+ARG GO_VERSION
+ARG ACFS_VERSION
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS acfs-builder
 ARG TARGETARCH
@@ -63,6 +64,16 @@ RUN case "${TARGETARCH}/${TARGETVARIANT}" in \
     install -Dm755 trivy /out/usr/local/bin/trivy && \
     install -Dm644 /etc/ssl/certs/ca-certificates.crt /out/etc/ssl/certs/ca-certificates.crt
 
+# Later stages copy these files, not build.yaml, so other edits to it don't recompile BusyBox.
+FROM --platform=$BUILDPLATFORM alpine:${ALPINE_VERSION} AS config
+
+RUN apk add --no-cache yq-go
+
+COPY build.yaml /build.yaml
+
+RUN yq -r '.busybox.config[] | . + "=y"' /build.yaml > /busybox.config && \
+    yq -r '.busybox.applets[]' /build.yaml > /applets.txt
+
 FROM alpine:${ALPINE_VERSION} AS busybox-builder
 ARG BUSYBOX_VERSION
 
@@ -71,8 +82,7 @@ RUN apk add --no-cache build-base bzip2 curl linux-headers perl
 WORKDIR /work
 
 COPY checksums/busybox.sha256 /checksums/busybox.tar.bz2.sha256
-COPY dist/busybox.config /tmp/busybox.config
-COPY dist/applets.txt /tmp/applets.txt
+COPY --from=config /busybox.config /applets.txt /tmp/
 
 RUN curl -fsSLO "https://busybox.net/downloads/busybox-${BUSYBOX_VERSION}.tar.bz2" && \
     sha256sum -c /checksums/busybox.tar.bz2.sha256 && \

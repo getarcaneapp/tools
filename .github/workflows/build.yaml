@@ -36,17 +36,7 @@ jobs:
 
       - name: Resolve validation inputs from build.yaml
         id: cfg
-        run: |
-          just _prepare
-          {
-            echo "alpine=$(yq -r '.versions.alpine' build.yaml)"
-            echo "trivy=$(yq -r '.versions.trivy' build.yaml)"
-            echo "busybox=$(yq -r '.versions.busybox' build.yaml)"
-            echo "go=$(yq -r '.versions.go' build.yaml)"
-            echo "acfs=$(yq -r '.versions.acfs' build.yaml)"
-            echo "platform=$(yq -r '.platforms.validate' build.yaml)"
-            echo "tag=$(yq -r '.image.ci_tag' build.yaml)"
-          } >> "$GITHUB_OUTPUT"
+        run: just release config github-output
 
       - name: Set up Depot CLI
         uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
@@ -61,15 +51,10 @@ jobs:
           load: true
           push: false
           tags: ${{ steps.cfg.outputs.tag }}
-          build-args: |
-            ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
-            TRIVY_VERSION=${{ steps.cfg.outputs.trivy }}
-            BUSYBOX_VERSION=${{ steps.cfg.outputs.busybox }}
-            GO_VERSION=${{ steps.cfg.outputs.go }}
-            ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
+          build-args: ${{ steps.cfg.outputs.build_args }}
 
       - name: Validate runtime contract
-        run: just test "${{ steps.cfg.outputs.tag }}"
+        run: just test image "${{ steps.cfg.outputs.tag }}"
 
   publish:
     if: ${{ github.repository_owner != 'getarcaneapp' &&
@@ -92,21 +77,7 @@ jobs:
 
       - name: Resolve build inputs from build.yaml
         id: cfg
-        run: |
-          just _prepare
-          {
-            echo "alpine=$(yq -r '.versions.alpine' build.yaml)"
-            echo "trivy=$(yq -r '.versions.trivy' build.yaml)"
-            echo "busybox=$(yq -r '.versions.busybox' build.yaml)"
-            echo "go=$(yq -r '.versions.go' build.yaml)"
-            echo "acfs=$(yq -r '.versions.acfs' build.yaml)"
-            echo "platforms=$(yq -r '.platforms.publish | join(",")' build.yaml)"
-            echo "images<<EOF"
-            yq -r '.image.targets | .[]' build.yaml
-            echo "EOF"
-            echo "ghcr_subject=$(yq -r '.image.targets[] | select(test("^ghcr[.]io/"))' build.yaml)"
-            echo "hub_subject=index.docker.io/$(yq -r '.image.targets[] | select(test("^docker[.]io/")) | sub("^docker[.]io/"; "")' build.yaml)"
-          } >> "$GITHUB_OUTPUT"
+        run: just release config github-output
 
       - name: Set up Depot CLI
         uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
@@ -147,12 +118,7 @@ jobs:
           file: ./Dockerfile
           platforms: ${{ steps.cfg.outputs.platforms }}
           push: true
-          build-args: |
-            ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
-            TRIVY_VERSION=${{ steps.cfg.outputs.trivy }}
-            BUSYBOX_VERSION=${{ steps.cfg.outputs.busybox }}
-            GO_VERSION=${{ steps.cfg.outputs.go }}
-            ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
+          build-args: ${{ steps.cfg.outputs.build_args }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
