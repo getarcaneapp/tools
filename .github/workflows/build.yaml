@@ -16,6 +16,10 @@ permissions:
   packages: write
   id-token: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     if: ${{ github.repository_owner != 'getarcaneapp' && github.actor !=

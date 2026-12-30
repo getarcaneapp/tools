@@ -22,6 +22,9 @@ on:
 permissions:
   contents: read
   packages: write
+concurrency:
+  group: build-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: true
 jobs:
   validate:
     runs-on: depot-ubuntu-latest
