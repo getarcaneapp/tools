@@ -51,6 +51,7 @@ jobs:
             echo "acfs=$(yq -r '.versions.acfs' build.yaml)"
             echo "platform=$(yq -r '.platforms.validate' build.yaml)"
             echo "windows=$(yq -r '.platforms.windows | join(",")' build.yaml)"
+            echo "rustic_platforms=$(yq -r '.rustic.platforms + .platforms.windows | join(",")' build.yaml)"
             echo "tag=$(yq -r '.image.ci_tag' build.yaml)"
           } >> "$GITHUB_OUTPUT"
       - name: Build validation image
@@ -71,13 +72,21 @@ jobs:
             ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
       - name: Validate runtime contract
         run: just test "${{ steps.cfg.outputs.tag }}"
+      # Depot cannot parse the Windows version in these platforms.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build Windows image
-        uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          project: np622krb2x
           context: .
-          file: ./Dockerfile
           platforms: ${{ steps.cfg.outputs.windows }}
+          push: false
+      - name: Build Rustic image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: rustic
+          platforms: ${{ steps.cfg.outputs.rustic_platforms }}
           push: false
 
   publish:
@@ -111,8 +120,10 @@ jobs:
             echo "busybox_windows=$(yq -r '.versions.busybox_windows' build.yaml)"
             echo "rustic=$(yq -r '.versions.rustic' build.yaml)"
             echo "rustic_image=$(yq -r '.rustic.name' build.yaml)"
-            echo "windows=$(yq -r '.platforms.windows | join(",")' build.yaml)"
+            echo "rustic_platforms=$(yq -r '.rustic.platforms + .platforms.windows | join(",")' build.yaml)"
+            echo "linux=$(yq -r '.platforms.publish | join(",")' build.yaml)"
             echo "platforms=$(yq -r '.platforms.publish + .platforms.windows | join(",")' build.yaml)"
+            echo "image=$(yq -r '.image.name' build.yaml)"
             echo "images<<EOF"
             yq -r '.image.targets | .[]' build.yaml
             echo "EOF"
@@ -145,14 +156,14 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release_tag || github.ref_name }}
             type=semver,pattern={{major}},value=${{ inputs.release_tag || github.ref_name }}
             type=sha
-      - name: Build and publish image
-        id: build
+      - name: Build and publish Linux image
+        id: linux
         uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
         with:
           project: np622krb2x
           context: .
           file: ./Dockerfile
-          platforms: ${{ steps.cfg.outputs.platforms }}
+          platforms: ${{ steps.cfg.outputs.linux }}
           push: true
           build-args: |
             ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
@@ -160,19 +171,37 @@ jobs:
             BUSYBOX_VERSION=${{ steps.cfg.outputs.busybox }}
             GO_VERSION=${{ steps.cfg.outputs.go }}
             ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
-            BUSYBOX_WINDOWS_VERSION=${{ steps.cfg.outputs.busybox_windows }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           provenance: true
-      - name: Build and publish Windows Rustic image
-        id: rustic
-        uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
+      # Depot cannot parse the Windows version in these platforms.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Republishes the same tags from the Linux image above, adding Windows.
+      - name: Add Windows to the published image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          project: np622krb2x
           context: .
-          file: ./Dockerfile
+          platforms: ${{ steps.cfg.outputs.platforms }}
+          push: true
+          build-contexts: tools-linux=docker-image://${{ steps.cfg.outputs.image }}@${{ steps.linux.outputs.digest }}
+          build-args: |
+            ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}
+            TRIVY_VERSION=${{ steps.cfg.outputs.trivy }}
+            BUSYBOX_WINDOWS_VERSION=${{ steps.cfg.outputs.busybox_windows }}
+            GO_VERSION=${{ steps.cfg.outputs.go }}
+            ACFS_VERSION=${{ steps.cfg.outputs.acfs }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: true
+      - name: Build and publish Rustic image
+        id: rustic
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
           target: rustic
-          platforms: ${{ steps.cfg.outputs.windows }}
+          platforms: ${{ steps.cfg.outputs.rustic_platforms }}
           push: true
           build-args: |
             ALPINE_VERSION=${{ steps.cfg.outputs.alpine }}

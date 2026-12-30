@@ -39,9 +39,13 @@ used by Arcane agents on Windows container hosts. They are built on `nanoserver`
 with the same commands at the same paths, as `.exe` files. BusyBox comes from
 [busybox-w32](https://github.com/rmyorston/busybox-w32), which has no `chown`.
 
-This repo also publishes `ghcr.io/getarcaneapp/rustic:vX.Y.Z` for those hosts: the
-official Rustic Windows release, which upstream does not publish as an image.
 The Windows images are assembled on Linux builders, so their stages must not use `RUN`.
+
+## Rustic image
+
+This repo also publishes `ghcr.io/getarcaneapp/rustic:vX.Y.Z`, which Arcane uses for
+backups. On Linux it is the upstream `ghcr.io/rustic-rs/rustic` image unchanged. For
+Windows, which upstream has no image for, it packages the official Windows release.
 
 ## Versions and provenance
 

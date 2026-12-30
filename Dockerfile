@@ -173,10 +173,14 @@ RUN rustic_file="rustic-v${RUSTIC_VERSION}-x86_64-pc-windows-gnu.tar.gz" && \
 FROM mcr.microsoft.com/windows/nanoserver:ltsc2022 AS nanoserver-10.0.20348
 FROM mcr.microsoft.com/windows/nanoserver:ltsc2025 AS nanoserver-10.0.26100
 
-FROM nanoserver-${TARGETOSVERSION:-10.0.26100} AS rustic
+FROM nanoserver-${TARGETOSVERSION:-10.0.26100} AS rustic-windows
 USER ContainerAdministrator
 COPY --from=rustic-windows-fetcher /work/rustic.exe /rustic.exe
 ENTRYPOINT ["C:\\rustic.exe"]
+
+FROM ghcr.io/rustic-rs/rustic:v${RUSTIC_VERSION} AS rustic-linux
+
+FROM rustic-${TARGETOS} AS rustic
 
 FROM nanoserver-${TARGETOSVERSION:-10.0.26100} AS tools-windows
 USER ContainerAdministrator
