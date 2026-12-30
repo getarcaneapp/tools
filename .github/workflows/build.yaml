@@ -182,7 +182,9 @@ jobs:
           push: true
           build-args: ${{ steps.cfg.outputs.build_args }}
           tags: ${{ steps.cfg.outputs.rustic_tags }}
-          labels: org.opencontainers.image.source=https://github.com/getarcaneapp/tools
+          labels: |
+            org.opencontainers.image.source=https://github.com/getarcaneapp/tools
+            org.opencontainers.image.version=${{ steps.cfg.outputs.rustic_version }}
 
       - name: Sign Rustic image
         env:
