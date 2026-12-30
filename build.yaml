@@ -21,7 +21,7 @@ versions:
   busybox_windows: "FRP-6354-g5f09fb446"
   go: "1.27.5"
   acfs: "0.11.0"
-  rustic: "0.12.0"
+  rustic: "0.12.1"
 
 platforms:
   validate: linux/amd64
