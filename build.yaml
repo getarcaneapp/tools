@@ -20,7 +20,6 @@ versions:
   busybox_windows: "FRP-6354-g5f09fb446"
   go: "1.27.5"
   acfs: "0.11.0"
-  # Must match the version Arcane pins in backend/pkg/rustic/image.go, so `just update` leaves it alone.
   rustic: "0.12.0"
 
 platforms:

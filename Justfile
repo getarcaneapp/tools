@@ -59,7 +59,7 @@ test tag="":
     tag="{{ tag }}"
     ./scripts/validate.sh "${tag:-$(yq -r '.image.local_tag' build.yaml)}"
 
-# Update pinned versions and checksums. Components: alpine, trivy, busybox, busybox_windows, go, acfs, all, and rustic (never part of all).
+# Update pinned versions and checksums. Components: alpine, trivy, busybox, go, acfs, rustic, all.
 [positional-arguments]
 update *components:
     #!/usr/bin/env bash
@@ -73,7 +73,6 @@ update *components:
     update_busybox=0
     update_go=0
     update_acfs=0
-    update_busybox_windows=0
     update_rustic=0
 
     if [ "$#" -eq 0 ]; then
@@ -88,7 +87,7 @@ update *components:
                 update_busybox=1
                 update_go=1
                 update_acfs=1
-                update_busybox_windows=1
+                update_rustic=1
                 ;;
             go)
                 update_go=1
@@ -105,15 +104,12 @@ update *components:
             acfs)
                 update_acfs=1
                 ;;
-            busybox_windows)
-                update_busybox_windows=1
-                ;;
             rustic)
                 update_rustic=1
                 ;;
             *)
                 printf 'update: unknown component: %s\n' "$component" >&2
-                printf 'valid components: all, alpine, trivy, busybox, busybox_windows, go, acfs, rustic\n' >&2
+                printf 'valid components: all, alpine, trivy, busybox, go, acfs, rustic\n' >&2
                 exit 2
                 ;;
         esac
@@ -214,6 +210,16 @@ update *components:
                 "$busybox_file" >&2
             exit 1
         fi
+
+        # Tags are FRP-<build>-g<commit>.
+        busybox_windows_version="$(
+            git ls-remote --tags \
+                https://github.com/rmyorston/busybox-w32 \
+                'refs/tags/FRP-*' \
+            | cut -d/ -f3 | grep -v '\^{}$' | sort -V | tail -n 1
+        )"
+        validate_version busybox_windows "$busybox_windows_version" \
+            '^FRP-[0-9]+-g[0-9a-f]+$'
     fi
 
     if [ "$update_go" -eq 1 ]; then
@@ -240,18 +246,6 @@ update *components:
         acfs_version="${acfs_tag#v}"
         validate_version acfs "$acfs_version" \
             '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'
-    fi
-
-    if [ "$update_busybox_windows" -eq 1 ]; then
-        # Tags are FRP-<build>-g<commit>.
-        busybox_windows_version="$(
-            git ls-remote --tags \
-                https://github.com/rmyorston/busybox-w32 \
-                'refs/tags/FRP-*' \
-            | cut -d/ -f3 | grep -v '\^{}$' | sort -V | tail -n 1
-        )"
-        validate_version busybox_windows "$busybox_windows_version" \
-            '^FRP-[0-9]+-g[0-9a-f]+$'
     fi
 
     if [ "$update_rustic" -eq 1 ]; then
@@ -290,6 +284,8 @@ update *components:
     if [ "$update_busybox" -eq 1 ]; then
         printf '  busybox: %s -> %s\n' \
             "$(yq -r '.versions.busybox' "$config_file")" "$busybox_version"
+        printf '  busybox (windows): %s -> %s\n' \
+            "$(yq -r '.versions.busybox_windows' "$config_file")" "$busybox_windows_version"
     fi
     if [ "$update_go" -eq 1 ]; then
         printf '  go:      %s -> %s\n' \
@@ -298,10 +294,6 @@ update *components:
     if [ "$update_acfs" -eq 1 ]; then
         printf '  acfs:    %s -> %s\n' \
             "$(yq -r '.versions.acfs' "$config_file")" "$acfs_version"
-    fi
-    if [ "$update_busybox_windows" -eq 1 ]; then
-        printf '  busybox_windows: %s -> %s\n' \
-            "$(yq -r '.versions.busybox_windows' "$config_file")" "$busybox_windows_version"
     fi
     if [ "$update_rustic" -eq 1 ]; then
         printf '  rustic:  %s -> %s\n' \
@@ -358,15 +350,13 @@ update *components:
     if [ "$update_busybox" -eq 1 ]; then
         update_version busybox BUSYBOX_VERSION "$busybox_version"
         cp "${temp_dir}/busybox.sha256" checksums/busybox.sha256
+        update_version busybox_windows BUSYBOX_WINDOWS_VERSION "$busybox_windows_version"
     fi
     if [ "$update_go" -eq 1 ]; then
         update_version go GO_VERSION "$go_version"
     fi
     if [ "$update_acfs" -eq 1 ]; then
         update_version acfs ACFS_VERSION "$acfs_version"
-    fi
-    if [ "$update_busybox_windows" -eq 1 ]; then
-        update_version busybox_windows BUSYBOX_WINDOWS_VERSION "$busybox_windows_version"
     fi
     if [ "$update_rustic" -eq 1 ]; then
         update_version rustic RUSTIC_VERSION "$rustic_version"

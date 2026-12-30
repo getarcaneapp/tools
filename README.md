@@ -123,9 +123,8 @@ just mirror                # mirror Trivy databases
 just clean                 # remove dist/
 ```
 
-`just update` updates every pinned version by default, except `rustic`, which must
-match the version Arcane pins. Pass one or more component names (`alpine`, `trivy`,
-`busybox`, `busybox_windows`, `go`, `acfs`, or `rustic`) to update only those
+`just update` updates every pinned version by default. Pass one or more
+component names (`alpine`, `trivy`, `busybox`, `go`, `acfs`, or `rustic`) to update only those
 inputs, for example `just update acfs`. Trivy, BusyBox, and Rustic checksums are refreshed
 from their official upstream release files. ACFS's release checksum manifest is
 validated by the updater and fetched again during the image build; Alpine is
